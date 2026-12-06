@@ -1,0 +1,28 @@
+name: Test deployment
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+  deploy:
+    needs: checks
+    runs-on: ubuntu-latest
+    environment: test
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "reservation:$GITHUB_REF_NAME" .
+      - name: Deploy to isolated test runner and verify health
+        run: |
+          docker volume create reservation-test-data
+          docker run -d --name reservation --mount source=reservation-test-data,target=/data -p 127.0.0.1:8080:8080 "reservation:$GITHUB_REF_NAME"
+          curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/health
+      - if: always()
+        run: docker logs reservation || true
+      - run: docker save "reservation:$GITHUB_REF_NAME" -o reservation-image.tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-${{ github.ref_name }}-${{ github.sha }}
+          path: reservation-image.tar
