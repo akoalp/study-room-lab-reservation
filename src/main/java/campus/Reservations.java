@@ -1,0 +1,64 @@
+package campus;
+
+import java.io.IOException;
+import java.time.LocalDateTime;
+import java.util.*;
+
+final class Reservations {
+    record Resource(String id, String name, String category) {}
+    record Booking(UUID id, String resource, String owner, LocalDateTime start,
+                   LocalDateTime end, boolean cancelled) {}
+    static final class Rejection extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+        final int status;
+        Rejection(int status, String message) {
+            super(message);
+            this.status = status;
+        }
+    }
+
+    static final List<Resource> RESOURCES = List.of(
+        new Resource("S1", "Study Room 1", "Study room"),
+        new Resource("S2", "Study Room 2", "Study room"),
+        new Resource("L1", "Computing Laboratory", "Laboratory")
+    );
+    private List<Booking> bookings = new ArrayList<>();
+
+    private static void checkInterval(String resource, LocalDateTime start, LocalDateTime end) {
+        if (RESOURCES.stream().noneMatch(item -> item.id().equals(resource))) {
+            throw new Rejection(404, "Unknown resource.");
+        }
+        if (!TimeRules.valid(start, end)) {
+            throw new Rejection(400, "Choose a positive interval of up to two hours within 09:00–18:00 on one day.");
+        }
+    }
+
+    private boolean occupied(String resource, LocalDateTime start, LocalDateTime end) {
+        return false;
+    }
+
+    synchronized boolean available(String resource, LocalDateTime start, LocalDateTime end) {
+        checkInterval(resource, start, end);
+        return !occupied(resource, start, end);
+    }
+
+    synchronized Booking reserve(String user, String resource, LocalDateTime start, LocalDateTime end)
+            throws IOException {
+        if (!available(resource, start, end)) {
+            throw new Rejection(409, "The resource is already reserved for this interval.");
+        }
+        Booking booking = new Booking(UUID.randomUUID(), resource, user, start, end, false);
+        var updated = new ArrayList<>(bookings);
+        updated.add(booking);
+        save(updated);
+        return booking;
+    }
+
+    synchronized List<Booking> mine(String user) {
+        return bookings.stream().filter(item -> item.owner().equals(user)).toList();
+    }
+
+    private void save(List<Booking> updated) throws IOException {
+        bookings = updated;
+    }
+}
