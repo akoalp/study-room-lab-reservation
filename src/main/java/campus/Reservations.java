@@ -34,7 +34,9 @@ final class Reservations {
     }
 
     private boolean occupied(String resource, LocalDateTime start, LocalDateTime end) {
-        return false;
+        return bookings.stream().anyMatch(item -> !item.cancelled()
+            && item.resource().equals(resource) && start.isBefore(item.end())
+            && item.start().isBefore(end));
     }
 
     synchronized boolean available(String resource, LocalDateTime start, LocalDateTime end) {
