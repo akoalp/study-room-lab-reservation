@@ -60,6 +60,10 @@ final class Reservations {
         return bookings.stream().filter(item -> item.owner().equals(user)).toList();
     }
 
+    synchronized Booking cancel(String actor, boolean administrator, UUID id) throws IOException {
+        throw new Rejection(501, "Cancellation is pending.");
+    }
+
     private void save(List<Booking> updated) throws IOException {
         bookings = updated;
     }
