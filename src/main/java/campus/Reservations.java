@@ -81,6 +81,13 @@ final class Reservations {
         throw new Rejection(404, "Reservation not found.");
     }
 
+    synchronized List<Booking> all(boolean administrator) {
+        if (!administrator) {
+            throw new Rejection(403, "Administrator access required.");
+        }
+        return List.copyOf(bookings);
+    }
+
     private void save(List<Booking> updated) throws IOException {
         bookings = updated;
     }
