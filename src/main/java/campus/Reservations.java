@@ -60,6 +60,27 @@ final class Reservations {
         return bookings.stream().filter(item -> item.owner().equals(user)).toList();
     }
 
+    synchronized Booking cancel(String actor, boolean administrator, UUID id) throws IOException {
+        for (int index = 0; index < bookings.size(); index++) {
+            Booking item = bookings.get(index);
+            if (!item.id().equals(id)) {
+                continue;
+            }
+            if (!administrator && !item.owner().equals(actor)) {
+                throw new Rejection(403, "Only the owner or an administrator may cancel.");
+            }
+            if (item.cancelled()) {
+                throw new Rejection(409, "The reservation is already cancelled.");
+            }
+            Booking cancelled = new Booking(id, item.resource(), item.owner(), item.start(), item.end(), true);
+            var updated = new ArrayList<>(bookings);
+            updated.set(index, cancelled);
+            save(updated);
+            return cancelled;
+        }
+        throw new Rejection(404, "Reservation not found.");
+    }
+
     private void save(List<Booking> updated) throws IOException {
         bookings = updated;
     }
