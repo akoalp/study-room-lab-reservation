@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Campus Reservations</title>
+<style>
+:root{font:16px/1.5 system-ui;color:#102c29;background:#edf3ef}
+*{box-sizing:border-box} body{margin:0} header{background:#123f37;color:white;padding:2.2rem max(5vw,1rem)}
+h1{font-size:clamp(1.5rem,4vw,2.55rem);margin:.15rem 0} h2{margin:0 0 .7rem;font-size:1.25rem}
+header p{margin:0;color:#d6ece0} main{max-width:1100px;margin:1.5rem auto;padding:0 1rem}
+section{border:1px solid #c8d8cf;border-radius:14px;background:white;padding:1.25rem;margin-bottom:1rem}
+label{display:grid;font-weight:650;gap:.25rem} select,input,button{font:inherit;padding:.55rem .7rem;border:1px solid #749386;border-radius:7px}
+button{background:#145644;color:white;cursor:pointer} button.secondary{background:white;color:#123f37}
+button:disabled{opacity:.62;cursor:wait}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:.8rem}
+.actions{display:flex;gap:.6rem;flex-wrap:wrap;margin:.9rem 0}.muted{color:#3e5c55}.table{overflow:auto}
+table{width:100%;border-collapse:collapse;text-align:left} th,td{padding:.55rem;border-bottom:1px solid #dbe6e0;white-space:nowrap}
+#notice{min-height:1.5em;margin:0} #notice[data-error=true]{color:#a02528}
+</style>
+</head>
+<body>
+<header><h1>Campus Reservations</h1><p>Study rooms and laboratories · Campus local time</p></header>
+<main>
+<section aria-labelledby="reserve-title">
+  <h2 id="reserve-title">Book a space</h2>
+  <p class="muted">Daily opening hours 09:00–18:00 · Demo identities use synthetic data.</p>
+  <form id="booking">
+    <div class="fields">
+      <label>Demo identity<select id="identity"><option value="student1">Student 1</option><option value="student2">Student 2</option><option value="admin">Administrator</option></select></label>
+      <label>Resource<select name="resource" id="resources" required></select></label>
+      <label>Start<input name="start" type="datetime-local" required></label>
+      <label>End<input name="end" type="datetime-local" required></label>
+    </div>
+    <div class="actions">
+      <button class="secondary" type="submit" value="check">Check availability</button>
+      <button type="submit" value="book">Reserve</button>
+    </div>
+  </form>
+  <p id="notice" role="status"></p>
+</section>
+<section aria-labelledby="list-title">
+  <h2 id="list-title">My reservations</h2>
+  <div class="table"><table>
+    <thead><tr><th>Resource</th><th>Owner</th><th>Start</th><th>End</th><th>Status</th><th>Action</th></tr></thead>
+    <tbody id="reservations"></tbody>
+  </table></div>
+</section>
+</main>
+<script>
+const identity = document.querySelector('#identity');
+const form = document.querySelector('#booking');
+const list = document.querySelector('#reservations');
+const resources = document.querySelector('#resources');
+const notice = document.querySelector('#notice');
+let viewVersion = 0;
+
+function show(message, error = false) {
+  notice.textContent = message;
+  notice.dataset.error = error;
+}
+
+async function request(path, method = 'GET', actor = identity.value) {
+  const response = await fetch('/api/' + path, {
+    method,
+    credentials: 'omit',
+    headers: {Authorization: 'Basic ' + btoa(actor + ':demo'), 'X-Reservation-Action': '1'}
+  });
+  const body = await response.text();
+  if (!response.ok) throw new Error(body);
+  return body;
+}
+
+async function refresh() {
+  const actor = identity.value;
+  const version = ++viewVersion;
+  const admin = actor === 'admin';
+  document.querySelector('#list-title').textContent = admin ? 'All reservations' : 'My reservations';
+  list.replaceChildren();
+  const result = await request(admin ? 'admin/bookings' : 'bookings', 'GET', actor);
+  if (version !== viewVersion) return;
+  if (!result) {
+    const cell = list.insertRow().insertCell();
+    cell.colSpan = 6;
+    cell.textContent = 'No reservations yet.';
+    return;
+  }
+  for (const line of result.split('\n')) {
+    const [id, resource, owner, start, end, status] = line.split('\t');
+    const row = list.insertRow();
+    for (const value of [resource, owner, start.replace('T',' '), end.replace('T',' '), status]) {
+      row.insertCell().textContent = value;
+    }
+    const actions = row.insertCell();
+    if (status === 'Active') {
+      const button = document.createElement('button');
+      button.className = 'secondary';
+      button.textContent = 'Cancel';
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        try {
+          await request('cancel?id=' + encodeURIComponent(id), 'POST', actor);
+          await refresh();
+          show('Reservation cancelled.');
+        } catch (error) {
+          show(error.message, true);
+        } finally {
+          button.disabled = false;
+        }
+      });
+      actions.append(button);
+    }
+  }
+}
+
+identity.addEventListener('change', () => {
+  show('');
+  refresh().catch(error => show(error.message, true));
+});
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  const book = event.submitter?.value === 'book';
+  const parameters = new URLSearchParams(new FormData(form));
+  const buttons = form.querySelectorAll('button');
+  buttons.forEach(button => button.disabled = true);
+  try {
+    const result = await request((book ? 'bookings?' : 'availability?') + parameters, book ? 'POST' : 'GET');
+    if (book) {
+      show('Reservation confirmed.');
+      await refresh();
+    } else {
+      show(result);
+    }
+  } catch (error) {
+    show(error.message, true);
+  } finally {
+    buttons.forEach(button => button.disabled = false);
+  }
+});
+async function load() {
+  const catalog = await request('resources');
+  for (const line of catalog.split('\n')) {
+    const [id, name, category] = line.split('\t');
+    resources.add(new Option(name + ' · ' + category, id));
+  }
+  await refresh();
+}
+load().catch(error => show(error.message, true));
+</script>
+</body>
+</html>

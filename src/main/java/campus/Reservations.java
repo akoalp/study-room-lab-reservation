@@ -1,6 +1,7 @@
 package campus;
 
 import java.io.IOException;
+import java.nio.file.*;
 import java.time.LocalDateTime;
 import java.util.*;
 
@@ -23,6 +24,28 @@ final class Reservations {
         new Resource("L1", "Computing Laboratory", "Laboratory")
     );
     private List<Booking> bookings = new ArrayList<>();
+    private Path file;
+
+    Reservations() {}
+
+    Reservations(Path file) throws IOException {
+        this.file = file.toAbsolutePath();
+        if (Files.exists(this.file)) {
+            try {
+                for (String row : Files.readAllLines(this.file)) {
+                    String[] fields = row.split("\t", -1);
+                    if (fields.length != 6 || !Set.of("true", "false").contains(fields[5])) {
+                        throw new IllegalArgumentException("Invalid booking row");
+                    }
+                    bookings.add(new Booking(UUID.fromString(fields[0]), fields[1], fields[2],
+                        LocalDateTime.parse(fields[3]), LocalDateTime.parse(fields[4]),
+                        Boolean.parseBoolean(fields[5])));
+                }
+            } catch (RuntimeException error) {
+                throw new IOException("Invalid reservation snapshot", error);
+            }
+        }
+    }
 
     private static void checkInterval(String resource, LocalDateTime start, LocalDateTime end) {
         if (RESOURCES.stream().noneMatch(item -> item.id().equals(resource))) {
@@ -81,7 +104,27 @@ final class Reservations {
         throw new Rejection(404, "Reservation not found.");
     }
 
+    synchronized List<Booking> all(boolean administrator) {
+        if (!administrator) {
+            throw new Rejection(403, "Administrator access required.");
+        }
+        return List.copyOf(bookings);
+    }
+
     private void save(List<Booking> updated) throws IOException {
+        if (file != null) {
+            Files.createDirectories(file.getParent());
+            Path tmp = Files.createTempFile(file.getParent(), "reservations-", ".tmp");
+            try {
+                var rows = updated.stream().map(item -> String.join("\t",
+                    item.id().toString(), item.resource(), item.owner(), item.start().toString(),
+                    item.end().toString(), String.valueOf(item.cancelled()))).toList();
+                Files.write(tmp, rows);
+                Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } finally {
+                Files.deleteIfExists(tmp);
+            }
+        }
         bookings = updated;
     }
 }
